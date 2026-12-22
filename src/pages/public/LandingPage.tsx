@@ -47,8 +47,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate, onGetStart
           </p>
 
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3.5">
+            <a href="?outage-log" className="rounded-xl bg-teal-700 px-5 py-3 font-semibold text-white hover:bg-teal-800">
+              Open outage log
+            </a>
             <Button size="lg" onClick={onGetStarted} icon={<ArrowRight className="w-4 h-4" />}>
-              Report Outage or Register
+              Continue to demo
             </Button>
             <Button size="lg" variant="secondary" onClick={() => onNavigate('how_it_works')}>
               Explore How It Works

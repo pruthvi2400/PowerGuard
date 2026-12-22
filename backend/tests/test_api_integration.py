@@ -6,7 +6,7 @@ Tests for all router endpoints
 
 import pytest
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy import select
@@ -316,6 +316,53 @@ class TestConnections:
 # =====================================================================
 
 class TestOutages:
+    async def test_dashboard_is_scoped_to_account(self, client, auth_headers, test_connection):
+        created = await client.post("/api/v1/outages", headers=auth_headers, json={
+            "connectionId": test_connection.id, "reportedBy": "test-user-001",
+            "startTime": "2025-01-01T00:00:00Z", "outageType": "unscheduled",
+        })
+        assert created.status_code == 201
+        credentials = {"email": "second@example.com", "password": "testpassword123"}
+        registered = await client.post("/api/v1/auth/register", json={
+            **credentials, "fullName": "Second Account", "mobile": "9876501234",
+        })
+        assert registered.status_code == 201
+        login = await client.post("/api/v1/auth/login", json=credentials)
+        other = {"Authorization": "Bearer " + login.json()["accessToken"]}
+        for resource in ("connections", "outages"):
+            url = "/api/v1/" + resource
+            owner = await client.get(url, headers=auth_headers)
+            assert owner.json()["total"] == 1
+            response = await client.get(url, headers=other)
+            assert response.json()["total"] == 0
+            assert response.json()["items"] == []
+        restore = await client.post(
+            f"/api/v1/outages/{created.json()['id']}/restore", headers=other
+        )
+        assert restore.status_code == 404
+
+    async def test_outage_history_and_restoration(self, client, auth_headers, test_connection):
+        payload = {
+            "connectionId": test_connection.id, "reportedBy": "test-user-001",
+            "startTime": "2025-01-01T05:30:00+05:30", "outageType": "unscheduled",
+        }
+        ids = set()
+        for _ in range(2):
+            created = await client.post("/api/v1/outages", headers=auth_headers, json=payload)
+            assert created.status_code == 201
+            report = created.json()
+            assert report["startTime"].startswith("2025-01-01T00:00:00")
+            ids.add(uuid.UUID(report["id"]))
+        assert len(ids) == 2
+        url = f"/api/v1/outages/{report['id']}/restore"
+        restored = await client.post(url, headers=auth_headers)
+        assert restored.status_code == 200
+        repeated = await client.post(url, headers=auth_headers)
+        assert repeated.json()["restorationTime"] == restored.json()["restorationTime"]
+        history = await client.get("/api/v1/outages", headers=auth_headers)
+        assert {uuid.UUID(item["id"]) for item in history.json()["items"]} == ids
+
+
     async def test_create_outage(self, client: AsyncClient, auth_headers: dict, test_connection: ElectricityConnection):
         response = await client.post("/api/v1/outages", headers=auth_headers, json={
             "connectionId": test_connection.id,
@@ -347,7 +394,7 @@ class TestOutages:
             user_id="test-user-001",
             connection_id=test_connection.id,
             outage_type="unscheduled",
-            start_time=datetime.now() - timedelta(hours=1),
+            start_time=datetime.now(timezone.utc) - timedelta(hours=1),
             description="Test outage for restore",
             status="reported",
             latitude=12.9716,

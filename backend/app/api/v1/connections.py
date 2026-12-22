@@ -43,7 +43,7 @@ async def list_connections(
     
     # Apply pagination
     query = query.offset(pagination.offset).limit(pagination.limit)
-    query = query.order_by(ElectricityConnection.created_at.desc())
+    query = query.order_by(ElectricityConnection.created_at.desc(), ElectricityConnection.id)
     
     result = await db.execute(query)
     connections = result.scalars().all()

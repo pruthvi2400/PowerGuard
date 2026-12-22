@@ -5,7 +5,8 @@ Outage report CRUD endpoints
 """
 
 from typing import Optional
-from datetime import datetime
+from datetime import datetime, timezone
+from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -55,7 +56,7 @@ async def list_outages(
     
     # Apply pagination
     query = query.offset(pagination.offset).limit(pagination.limit)
-    query = query.order_by(OutageReport.start_time.desc())
+    query = query.order_by(OutageReport.start_time.desc(), OutageReport.id)
     
     result = await db.execute(query)
     outages = result.scalars().all()
@@ -120,6 +121,15 @@ async def create_outage(
                 detail="Production line not found or not owned by user"
             )
     
+    # Keep browser timestamps in UTC even on SQLite, which discards offsets.
+    for field in ("start_time", "end_time"):
+        value = getattr(outage_data, field)
+        if value:
+            setattr(outage_data, field, value.astimezone(timezone.utc) if value.tzinfo
+                    else value.replace(tzinfo=timezone.utc))
+    if outage_data.end_time and outage_data.end_time < outage_data.start_time:
+        raise HTTPException(status_code=422, detail="Restoration cannot precede the outage")
+
     # Calculate duration if end_time provided
     duration_minutes = outage_data.duration_minutes
     if outage_data.end_time and not duration_minutes:
@@ -127,7 +137,7 @@ async def create_outage(
         duration_minutes = int(delta.total_seconds() / 60)
     
     outage = OutageReport(
-        id=f"out-{outage_data.connection_id}-{int(datetime.now().timestamp())}",
+        id=str(uuid4()),
         user_id=current_user.id,
         connection_id=outage_data.connection_id,
         facility_id=outage_data.facility_id,
@@ -137,7 +147,7 @@ async def create_outage(
         restoration_time=outage_data.end_time,
         duration_minutes=duration_minutes,
         description=outage_data.description or "",
-        status="reported",
+        status="restored" if outage_data.end_time else "reported",
         latitude=0.0,
         longitude=0.0,
         estimated_restoration_time=None,
@@ -236,7 +246,15 @@ async def restore_outage(
             detail="Outage report not found"
         )
     
-    now = datetime.now()
+    if outage.restoration_time is not None:
+        return OutageReportResponse.model_validate(outage)
+
+    # SQLite returns naive timestamps, while PostgreSQL keeps the UTC offset.
+    now = datetime.now(timezone.utc)
+    if outage.start_time.tzinfo is None:
+        now = now.replace(tzinfo=None)
+    if now < outage.start_time:
+        raise HTTPException(status_code=422, detail="Restoration cannot precede the outage")
     outage.restoration_time = now
     outage.status = "restored"
     outage.restoration_verified_by = current_user.name

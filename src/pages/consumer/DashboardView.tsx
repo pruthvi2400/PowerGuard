@@ -339,8 +339,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ currentUser, onNav
             onClick={() => onNavigate('report_outage')}
             icon={<Zap className="w-3.5 h-3.5" />}
           >
-            Report Outage
+            Report demo outage
           </Button>
+          <a href="?outage-log" className="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">
+            Open outage log
+          </a>
         </div>
       </div>
 
