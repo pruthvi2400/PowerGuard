@@ -1,0 +1,6 @@
+{
+  "name": "PowerGuard India",
+  "description": "AI-Powered Electricity Outage Intelligence, Consumer Compensation & Grievance Management Platform",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,57 @@
+@'
+# Environment variables and secrets
+.env*
+!.env.example
+backend/.env
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Frontend build
+build/
+dist/
+coverage/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# IDE and AI tools
+.vscode/
+.idea/
+.kilo/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+
+# Local databases
+backend/powerguard_dev.db
+
+# Uploaded documents and evidence
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# SQLite temporary files
+*.db-shm
+*.db-wal
+
+# OS files
+.DS_Store
+Thumbs.db
+'@ | Set-Content .gitignore
+# Private and demonstration documents
+public/documents/
+backend/uploads/
+backend/out.txt

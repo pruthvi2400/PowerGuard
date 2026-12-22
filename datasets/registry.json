@@ -1,0 +1,65 @@
+[
+  {
+    "id": "ds-cea-01",
+    "datasetName": "National Electricity Interruption Registry (NEIR)",
+    "source": "Central Electricity Authority (CEA) & State Load Despatch Centres (SLDC)",
+    "license": "Open Government Data (OGD) India",
+    "format": "JSON / Parquet",
+    "columns": [
+      "timestamp",
+      "state",
+      "discom_code",
+      "substation_code",
+      "feeder_id",
+      "interruption_type",
+      "duration_minutes",
+      "demand_loss_mw",
+      "restoration_code"
+    ],
+    "purpose": "Outage duration statistical baseline, feeder reliability benchmarking, and state-wise grid stability analysis.",
+    "recordCountEstimate": 1450000,
+    "preprocessingStatus": "normalized",
+    "intendedModule": "outage_detection"
+  },
+  {
+    "id": "ds-imd-02",
+    "datasetName": "Severe Weather & Thunderstorm Telemetry Matrix",
+    "source": "India Meteorological Department (IMD) Doppler Radar Grid",
+    "license": "Research & Public Utility License",
+    "format": "GeoJSON / NetCDF",
+    "columns": [
+      "timestamp",
+      "lat",
+      "lon",
+      "precipitation_rate_mmh",
+      "wind_gust_kmh",
+      "lightning_strikes_count",
+      "cyclone_alert_tier"
+    ],
+    "purpose": "Correlating monsoon squalls with distribution transformer trip events and predicting restoration lead-time.",
+    "recordCountEstimate": 820000,
+    "preprocessingStatus": "raw_available",
+    "intendedModule": "prediction_model"
+  },
+  {
+    "id": "ds-cgrf-03",
+    "datasetName": "Regulatory Grievance Redressal & Ombudsman Corpus",
+    "source": "State Electricity Regulatory Commission Consumer Forums (CGRF)",
+    "license": "Judicial Public Record",
+    "format": "JSONL",
+    "columns": [
+      "docket_id",
+      "discom",
+      "tariff_category",
+      "outage_duration_hours",
+      "compensation_claimed_inr",
+      "compensation_awarded_inr",
+      "settlement_days",
+      "legal_statute_ref"
+    ],
+    "purpose": "Automated CGRF claim justification, dispute resolution outcome prediction, and legal citations.",
+    "recordCountEstimate": 38400,
+    "preprocessingStatus": "planned",
+    "intendedModule": "compensation_engine"
+  }
+]
