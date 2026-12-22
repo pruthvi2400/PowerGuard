@@ -1,3 +1,4 @@
+import { InsuranceAssessment, inr, type Assessment, type Terms } from './InsuranceAssessment';
 import { useState } from 'react';
 
 const fields = [
@@ -11,6 +12,7 @@ const fields = [
 
 export type LossInputs = Record<typeof fields[number][0], string>;
 export type LossEstimate = {
+  insurance?: Assessment | null;
   inputs: LossInputs;
   production: string;
   labour: string;
@@ -19,12 +21,7 @@ export type LossEstimate = {
   total: string;
 };
 
-function inr(amount: string) {
-  const [whole, fraction] = amount.split('.');
-  return 'INR ' + BigInt(whole).toLocaleString('en-IN') + '.' + fraction;
-}
-
-export type SaveLoss = (id: string, inputs: LossInputs) => Promise<LossEstimate>;
+export type SaveLoss = (id: string, inputs: LossInputs | Terms) => Promise<LossEstimate>;
 
 interface Props {
   report: {id: string; durationMinutes: number | null; lossEstimate?: LossEstimate | null};
@@ -82,5 +79,7 @@ export function LossCalculator({report, save}: Props) {
           <button disabled={pending} type="button" onClick={() => {setEditing(false); setError('');}}>Cancel</button>
         </div>
       </form>}
+    {estimate && !editing && <InsuranceAssessment id={report.id} minutes={minutes}
+      result={estimate.insurance} save={save}/>}
   </div>;
 }

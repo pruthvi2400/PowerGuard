@@ -1,3 +1,5 @@
+import type { OutageExport } from '../services/outageReport';
+import { Recommendations, type LoadAdvice, type Advice } from './consumer/Recommendations';
 import { LossCalculator, type SaveLoss, type LossEstimate } from './consumer/LossCalculator';
 import { useState, type FormEvent } from 'react';
 
@@ -76,11 +78,25 @@ export function OutageLog() {
     setSession(account);
   }
 
+  function exportReport(id: string) {
+    void run(async () => {
+      const [snapshot, pdf] = await Promise.all([
+        api<OutageExport>('outages/' + encodeURIComponent(id) + '/report', session),
+        import('../services/outageReport'),
+      ]);
+      await pdf.downloadReport(snapshot);
+    });
+  }
+
+  const loadAdvice: LoadAdvice = (id, local) =>
+    api<Advice>('outages/' + id + '/recommendations?local_model=' + local, session);
+
   const saveLoss: SaveLoss = async (id, inputs) => {
     if (!session) throw new Error('Sign in to save.');
     setBusy(true);
     try {
-      const lossEstimate = await api<LossEstimate>('outages/' + id + '/loss-estimate', session, inputs, 'PUT');
+      const action = 'policyLabel' in inputs ? 'insurance-assessment' : 'loss-estimate';
+      const lossEstimate = await api<LossEstimate>('outages/' + id + '/' + action, session, inputs, 'PUT');
       setReports(previous => previous.map(r => r.id === id ? {...r, lossEstimate} : r));
       return lossEstimate;
     } finally { setBusy(false); }
@@ -143,7 +159,7 @@ export function OutageLog() {
             {register ? 'Use an existing account' : 'Create account'}
           </button>
         </form> : !log ? <AccountDashboard connections={connections} reports={reports}
-          openLog={() => setLog(true)} restore={restore} saveLoss={saveLoss}/> : <>
+          openLog={() => setLog(true)} restore={restore} saveLoss={saveLoss} loadAdvice={loadAdvice} exportReport={exportReport}/> : <>
           <div className="grid gap-5 md:grid-cols-2">
             <form className={card} onSubmit={submit(async values => {
               const meter = await api<Connection>('connections', session, values);
@@ -188,6 +204,9 @@ export function OutageLog() {
               {report.restorationTime ? <p>Restored {displayTime(report.restorationTime)} ({report.durationMinutes} min)</p> :
                 <button className={primary} onClick={() => restore(report.id)}>Mark restored</button>}
               {report.restorationTime && <LossCalculator report={report} save={saveLoss}/>}
+              <button type="button" className="text-sm font-semibold text-teal-800 underline"
+                onClick={() => exportReport(report.id)}>Download PDF</button>
+              <Recommendations report={report} load={loadAdvice}/>
             </article>)}
           </section>
         </>}

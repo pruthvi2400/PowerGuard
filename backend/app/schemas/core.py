@@ -6,7 +6,7 @@ All schemas use snake_case fields matching SQLAlchemy models.
 Frontend expects camelCase - handled by alias_generator in FastAPI.
 """
 
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Generic, List, Literal, TypeVar
 from pydantic import BaseModel, Field, ConfigDict, model_validator
@@ -406,7 +406,79 @@ class LossInputs(BaseSchema):
     price_per_litre: Decimal = Field(ge=0, le=100000, decimal_places=2)
 
 
+class AssessmentTerms(BaseSchema):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, str_strip_whitespace=True)
+    policy_label: str = Field(min_length=1, max_length=100)
+    valid_from: date
+    valid_until: date
+    trigger: Literal["confirmed", "excluded", "unknown"]
+    damage: Literal["not_required", "confirmed", "absent", "unknown"]
+    categories: list[Literal["production", "labour", "equipment", "generator"]] = Field(max_length=4)
+    waiting_minutes: int = Field(ge=0, le=525600)
+    deductible: Decimal = Field(ge=0, le=1000000000000, decimal_places=2)
+    limit: Decimal = Field(ge=0, le=1000000000000, decimal_places=2)
+
+    @model_validator(mode="after")
+    def check_terms(self):
+        if self.valid_until < self.valid_from:
+            raise ValueError("Policy end date must be on or after the start date.")
+        if len(set(self.categories)) != len(self.categories):
+            raise ValueError("Choose each cost category only once.")
+        return self
+
+
+class RecoveryEstimate(BaseSchema):
+    terms: AssessmentTerms
+    event_date: date
+    status: Literal["review", "blocked", "estimated"]
+    reasons: list[str]
+    selected_loss: Decimal
+    deductible_applied: Decimal | None
+    above_limit: Decimal | None
+    recovery: Decimal | None
+    remaining: Decimal | None
+
+    @classmethod
+    def assess(cls, terms: AssessmentTerms, loss: "LossEstimate", start: datetime, minutes: int):
+        # SQLite returns UTC values without the timezone offset.
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        event_date = start.astimezone(timezone(timedelta(hours=5, minutes=30))).date()
+        zero = Decimal("0.00")
+        selected = sum((getattr(loss, key) for key in terms.categories), zero)
+        blocked = []
+        review = []
+        if not terms.valid_from <= event_date <= terms.valid_until:
+            blocked.append("The outage started outside the policy dates.")
+        if terms.trigger == "excluded":
+            blocked.append("The outage cause was marked as excluded.")
+        elif terms.trigger == "unknown":
+            review.append("Confirm that the policy covers this outage cause.")
+        if terms.damage == "absent":
+            blocked.append("Required physical damage was marked as absent.")
+        elif terms.damage == "unknown":
+            review.append("Check the physical damage requirement.")
+        if minutes < terms.waiting_minutes:
+            blocked.append("Outage duration was below the minimum duration.")
+        if not selected:
+            blocked.append("No loss was included in the selected categories.")
+        status = "blocked" if blocked else "review" if review else "estimated"
+        applied = excess = recovery = zero
+        if status == "estimated":
+            applied = min(selected, terms.deductible).quantize(zero)
+            recovery = min(selected - applied, terms.limit).quantize(zero)
+            excess = selected - applied - recovery
+        return cls(
+            terms=terms, event_date=event_date, status=status, reasons=blocked + review,
+            selected_loss=selected, deductible_applied=None if status == "review" else applied,
+            above_limit=None if status == "review" else excess,
+            recovery=None if status == "review" else recovery,
+            remaining=None if status == "review" else loss.total - recovery,
+        )
+
+
 class LossEstimate(BaseSchema):
+    insurance: RecoveryEstimate | None = None
     inputs: LossInputs
     production: Decimal
     labour: Decimal
@@ -428,6 +500,19 @@ class LossEstimate(BaseSchema):
             equipment=equipment, generator=generator,
             total=production + labour + equipment + generator,
         )
+
+
+    @classmethod
+    def from_saved(cls, saved: dict, minutes: int, start: datetime):
+        # Pre-assessment records contain only the original loss fields.
+        values = saved.copy()
+        terms = values.pop("insurance_terms", None)
+        loss = cls.calculate(LossInputs.model_validate(values), minutes)
+        if terms is not None:
+            loss.insurance = RecoveryEstimate.assess(
+                AssessmentTerms.model_validate(terms), loss, start, minutes
+            )
+        return loss
 
 
 class OutageReportResponse(BaseSchema):
@@ -483,7 +568,7 @@ class OutageReportResponse(BaseSchema):
         saved = getattr(data, "loss_inputs", None)
         minutes = mapped.get("duration_minutes")
         if saved and mapped.get("restoration_time") and minutes is not None and minutes >= 0:
-            mapped["loss_estimate"] = LossEstimate.calculate(LossInputs.model_validate(saved.inputs), minutes)
+            mapped["loss_estimate"] = LossEstimate.from_saved(saved.inputs, minutes, mapped["start_time"])
         if mapped.get("end_time") is None:
             mapped["end_time"] = mapped.get("restoration_time") or mapped.get("endTime")
         if mapped.get("restoration_time") is None:

@@ -66,3 +66,25 @@ Type the following into the chat input and press Enter:
   - Verify your computer has enough RAM to run the selected model.
 - **Wrong Model Responding:**
   - Ensure the model loaded in the LM Studio Local Server tab matches the `VITE_LM_STUDIO_MODEL` in your `.env`.
+
+## Optional ranking on the account dashboard
+
+Open an outage and select **Show recommendations**. PowerGuard checks the outage,
+saved losses and insurance conditions locally. It compares three earlier reports
+with similar durations when available. The comparison describes past records only.
+
+To enable **Rank with local AI**, set the following in `backend/.env` and
+restart PowerGuard. Replace the example model name with the identifier of
+the model loaded in LM Studio.
+
+```dotenv
+LM_STUDIO_BASE_URL=http://127.0.0.1:1234/v1
+LM_STUDIO_MODEL=your-loaded-model
+```
+
+This feature uses the backend settings independently of the demo chat settings.
+The button appears when there are multiple suggestions. The backend sends only
+the predefined action codes and titles to the loopback endpoint. It accepts
+a JSON array containing each action code once. A failed request or invalid
+ranking leaves the original actions in place. The model cannot modify amounts,
+write a claim, or introduce new instructions.

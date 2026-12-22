@@ -7,14 +7,14 @@ Outage report CRUD endpoints
 from typing import Optional
 from datetime import datetime, timezone
 from uuid import uuid4
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from app.core.database import get_db
 from app.models.core import OutageReport, ElectricityConnection, Facility, ProductionLine, User
 from app.models.core import OutageLossInputs
-from app.schemas.core import LossInputs, LossEstimate
+from app.schemas.core import AssessmentTerms, BaseSchema, LossInputs, LossEstimate
 from app.schemas import (
     OutageReportCreate,
     OutageReportUpdate,
@@ -23,6 +23,8 @@ from app.schemas import (
     PaginationParams
 )
 from app.api.dependencies import get_current_active_user, get_pagination
+
+from app.services.recommendations import Recommendations, build_actions, rank_locally, similar_losses
 
 router = APIRouter()
 
@@ -277,6 +279,26 @@ async def save_loss_estimate(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
+    outage = await _locked_restored_outage(db, current_user, outage_id)
+    if outage.loss_inputs is None:
+        outage.loss_inputs = OutageLossInputs(outage_id=outage.id, inputs={})
+    return await _save_inputs(db, outage, inputs.model_dump(mode="json"))
+
+
+@router.put("/{outage_id}/insurance-assessment", response_model=LossEstimate)
+async def assess_insurance(
+    outage_id: str,
+    terms: AssessmentTerms,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    outage = await _locked_restored_outage(db, current_user, outage_id)
+    if outage.loss_inputs is None:
+        raise HTTPException(status_code=409, detail="Save a loss estimate first.")
+    return await _save_inputs(db, outage, {"insurance_terms": terms.model_dump(mode="json")})
+
+
+async def _locked_restored_outage(db: AsyncSession, current_user: User, outage_id: str):
     outage = await db.scalar(select(OutageReport).where(
         OutageReport.id == outage_id, OutageReport.user_id == current_user.id
     ).with_for_update())
@@ -285,9 +307,77 @@ async def save_loss_estimate(
     minutes = outage.duration_minutes
     if not outage.restoration_time or minutes is None or minutes < 0:
         raise HTTPException(status_code=409, detail="Restore the outage before estimating loss.")
-    estimate = LossEstimate.calculate(inputs, minutes)
-    if outage.loss_inputs is None:
-        outage.loss_inputs = OutageLossInputs(outage_id=outage.id)
-    outage.loss_inputs.inputs = inputs.model_dump(mode="json")
+    return outage
+
+
+async def _save_inputs(db: AsyncSession, outage: OutageReport, changes: dict):
+    # Replace the JSON object so SQLAlchemy detects changes to either group of inputs.
+    values = {**outage.loss_inputs.inputs, **changes}
+    estimate = LossEstimate.from_saved(values, outage.duration_minutes, outage.start_time)
+    outage.loss_inputs.inputs = values
     await db.commit()
     return estimate
+
+
+@router.get("/{outage_id}/recommendations", response_model=Recommendations)
+async def recommend_actions(
+    outage_id: str,
+    local_model: bool = False,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    report = await db.scalar(select(OutageReport).where(
+        OutageReport.id == outage_id, OutageReport.user_id == current_user.id
+    ))
+    if report is None:
+        raise HTTPException(status_code=404, detail="Outage report not found")
+    neighbours = await similar_losses(db, report)
+    actions = build_actions(OutageReportResponse.model_validate(report), neighbours)
+    result = Recommendations(actions=actions, comparable_count=len(neighbours))
+    if local_model and len(actions) > 1:
+        ranked = await rank_locally(actions)
+        result.ranking = "local_model" if ranked else "fallback"
+        if ranked:
+            result.actions = ranked
+    return result
+
+
+class OutageExport(BaseSchema):
+    generated_at: datetime
+    provider: str
+    consumer_number: str
+    outage: OutageReportResponse
+    recommendations: Recommendations
+
+
+@router.get("/{outage_id}/report", response_model=OutageExport)
+async def export_report(
+    outage_id: str,
+    response: Response,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (await db.execute(
+        select(OutageReport, ElectricityConnection)
+        .join(ElectricityConnection, ElectricityConnection.id == OutageReport.connection_id)
+        .where(
+            OutageReport.id == outage_id,
+            OutageReport.user_id == current_user.id,
+            ElectricityConnection.user_id == current_user.id,
+        )
+    )).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Outage report not found")
+    outage, connection = row
+    report = OutageReportResponse.model_validate(outage)
+    neighbours = await similar_losses(db, outage)
+    response.headers["Cache-Control"] = "private, no-store"
+    return OutageExport(
+        generated_at=datetime.now(timezone.utc),
+        provider=connection.discom,
+        consumer_number=connection.consumer_number,
+        outage=report,
+        recommendations=Recommendations(
+            actions=build_actions(report, neighbours), comparable_count=len(neighbours)
+        ),
+    )

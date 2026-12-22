@@ -315,7 +315,135 @@ class TestConnections:
 # OUTAGES TESTS
 # =====================================================================
 
+def assessment_terms():
+    return {
+        "policyLabel": "Factory cover", "validFrom": "2025-01-02", "validUntil": "2025-01-02",
+        "trigger": "confirmed", "damage": "not_required", "waitingMinutes": 90,
+        "categories": ["production", "equipment"], "deductible": "50.25", "limit": "200",
+    }
+
+
 class TestOutages:
+    async def test_active_report_export(self, client, auth_headers, test_connection):
+        created = await client.post("/api/v1/outages", headers=auth_headers, json={
+            "connectionId": test_connection.id, "reportedBy": "test-user-001",
+            "startTime": "2025-01-01T00:00:00Z", "outageType": "unscheduled",
+            "description": "Power interruption",
+        })
+        url = f"/api/v1/outages/{created.json()['id']}/report"
+        assert (await client.get(url)).status_code in (401, 403)
+        result = await client.get(url, headers=auth_headers)
+        assert result.status_code == 200
+        assert "no-store" in result.headers["cache-control"]
+        data = result.json()
+        assert data["consumerNumber"] == test_connection.consumer_number
+        assert data["outage"]["lossEstimate"] is None
+        assert data["outage"]["restorationTime"] is None
+        assert data["recommendations"]["actions"][0]["key"] == "active"
+
+    async def test_recommendations(self, client, auth_headers, test_connection, monkeypatch):
+        import httpx
+        from app.services import recommendations as service
+
+        async def create(day, minutes=None):
+            start = datetime(2025, 1, day, tzinfo=timezone.utc)
+            payload = {
+                "connectionId": test_connection.id, "reportedBy": "test-user-001",
+                "startTime": start.isoformat(), "outageType": "unscheduled",
+                "description": "private description",
+            }
+            if minutes is not None:
+                payload["endTime"] = (start + timedelta(minutes=minutes)).isoformat()
+            response = await client.post("/api/v1/outages", headers=auth_headers, json=payload)
+            return "/api/v1/outages/" + response.json()["id"]
+
+        active = await create(1)
+        result = await client.get(active + "/recommendations", headers=auth_headers)
+        assert result.json()["actions"][0]["key"] == "active"
+        inputs = {
+            "lostUnitsPerHour": 0, "contributionPerUnit": 0, "idleLabourPerHour": 0,
+            "equipmentCost": 100, "fuelLitres": 0, "pricePerLitre": 0,
+        }
+        for day, minutes, cost in [(2, 55, 100), (3, 60, 150), (4, 65, 200),
+                                   (5, 100, 900), (8, 60, 999)]:
+            path = await create(day, minutes)
+            response = await client.put(path + "/loss-estimate", headers=auth_headers,
+                                        json={**inputs, "equipmentCost": cost})
+            assert response.status_code == 200
+        path = await create(7, 60)
+        url = path + "/recommendations"
+        result = (await client.get(url, headers=auth_headers)).json()
+        assert result["ranking"] == "rules" and result["comparableCount"] == 3
+        assert [a["key"] for a in result["actions"]] == ["estimate", "history", "pattern"]
+        assert "150.00" in result["actions"][1]["reason"]
+        assert "3 of 3" in result["actions"][2]["reason"]
+        await client.put(path + "/loss-estimate", headers=auth_headers, json=inputs)
+        await client.put(path + "/insurance-assessment", headers=auth_headers,
+                         json={**assessment_terms(), "policyLabel": "private policy"})
+        actions = (await client.get(url, headers=auth_headers)).json()["actions"]
+        assert [a["key"] for a in actions] == ["equipment", "blocked", "history", "pattern"]
+
+        monkeypatch.setattr(service.settings, "LM_STUDIO_BASE_URL", "http://127.0.0.1:1234/v1")
+        reply = '["history","pattern","blocked","equipment"]'
+
+        async def fake_post(self, endpoint, **kwargs):
+            assert endpoint == "http://127.0.0.1:1234/v1/chat/completions"
+            prompt = str(kwargs["json"])
+            assert "private" not in prompt and "100.00" not in prompt
+            return httpx.Response(200, request=httpx.Request("POST", endpoint),
+                                  json={"choices": [{"message": {"content": reply}}]})
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        ranked = (await client.get(url + "?local_model=true", headers=auth_headers)).json()
+        assert ranked["ranking"] == "local_model" and ranked["actions"][0] == actions[2]
+        reply = '["invented"]'
+        fallback = (await client.get(url + "?local_model=true", headers=auth_headers)).json()
+        assert fallback["ranking"] == "fallback" and fallback["actions"] == actions
+        monkeypatch.setattr(service.settings, "LM_STUDIO_BASE_URL", "https://example.com/v1")
+        assert await service.rank_locally([service.Action(**a) for a in actions]) is None
+
+    async def test_insurance_assessment(self, client, auth_headers, test_connection):
+        created = await client.post("/api/v1/outages", headers=auth_headers, json={
+            "connectionId": test_connection.id, "reportedBy": "test-user-001",
+            "startTime": "2025-01-01T19:00:00Z", "endTime": "2025-01-01T20:30:00Z",
+            "outageType": "unscheduled",
+        })
+        path = f"/api/v1/outages/{created.json()['id']}"
+        terms = assessment_terms()
+        url = path + "/insurance-assessment"
+
+        async def assess(**changes):
+            return await client.put(url, headers=auth_headers, json={**terms, **changes})
+
+        assert (await assess()).status_code == 409
+        inputs = {
+            "lostUnitsPerHour": 10, "contributionPerUnit": 20, "idleLabourPerHour": 50,
+            "equipmentCost": 100, "fuelLitres": 2.5, "pricePerLitre": 90,
+        }
+        await client.put(path + "/loss-estimate", headers=auth_headers, json=inputs)
+        for change in ({"deductible": -1}, {"categories": ["labour", "labour"]},
+                       {"validUntil": "2024-01-01"}, {"recovery": 100}):
+            assert (await assess(**change)).status_code == 422
+        for change in ({"waitingMinutes": 91}, {"trigger": "excluded"}, {"damage": "absent"},
+                       {"validFrom": "2024-01-01", "validUntil": "2025-01-01"}, {"categories": []}):
+            blocked = (await assess(**change)).json()["insurance"]
+            assert blocked["status"] == "blocked" and blocked["recovery"] == "0.00"
+        review = (await assess(trigger="unknown")).json()["insurance"]
+        assert review["status"] == "review" and review["recovery"] is None
+        result = (await assess()).json()["insurance"]
+        assert result["eventDate"] == "2025-01-02"
+        assert result["selectedLoss"] == "400.00"
+        assert result["deductibleApplied"] == "50.25"
+        assert result["aboveLimit"] == "149.75"
+        assert result["recovery"] == "200.00" and result["remaining"] == "500.00"
+        updated = await client.put(path + "/loss-estimate", headers=auth_headers,
+                                   json={**inputs, "lostUnitsPerHour": 0})
+        assert updated.json()["insurance"]["recovery"] == "49.75"
+        history = await client.get("/api/v1/outages", headers=auth_headers)
+        assert history.json()["items"][0]["lossEstimate"] == updated.json()
+        exported = await client.get(path + "/report", headers=auth_headers)
+        assert exported.json()["outage"]["lossEstimate"] == updated.json()
+
     async def test_loss_estimate(self, client, auth_headers, test_connection):
         created = await client.post("/api/v1/outages", headers=auth_headers, json={
             "connectionId": test_connection.id, "reportedBy": "test-user-001",
@@ -333,7 +461,7 @@ class TestOutages:
         saved = await client.put(url, headers=auth_headers, json=inputs)
         assert saved.status_code == 200
         assert saved.json() == {
-            "inputs": inputs, "production": "300.00", "labour": "75.00",
+            "insurance": None, "inputs": inputs, "production": "300.00", "labour": "75.00",
             "equipment": "100.00", "generator": "225.00", "total": "700.00",
         }
         for invalid in ({"fuelLitres": "-1"}, {"equipmentCost": "0.009"}, {"total": "10"}):
@@ -375,6 +503,12 @@ class TestOutages:
             "lostUnitsPerHour": 0, "contributionPerUnit": 0, "idleLabourPerHour": 0,
             "equipmentCost": 0, "fuelLitres": 0, "pricePerLitre": 0,
         }
+        export = path.replace("loss-estimate", "report")
+        assert (await client.get(export, headers=other)).status_code == 404
+        advice = path.replace("loss-estimate", "recommendations")
+        assert (await client.get(advice, headers=other)).status_code == 404
+        insurance = path.replace("loss-estimate", "insurance-assessment")
+        assert (await client.put(insurance, headers=other, json=assessment_terms())).status_code == 404
         assert (await client.put(path, headers=other, json=inputs)).status_code == 404
         assert (await client.put(path, headers=auth_headers, json=inputs)).status_code == 409
 
