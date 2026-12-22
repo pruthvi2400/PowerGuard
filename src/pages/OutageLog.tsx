@@ -1,12 +1,13 @@
+import { LossCalculator, type SaveLoss, type LossEstimate } from './consumer/LossCalculator';
 import { useState, type FormEvent } from 'react';
 
 import { AccountDashboard, timestamp, type Connection, type Report } from './consumer/AccountDashboard';
 
 type Session = { accessToken: string; user: { id: string; email: string; fullName: string } };
 
-async function api<T>(path: string, session?: Session, body?: object): Promise<T> {
+async function api<T>(path: string, session?: Session, body?: object, method = body ? 'POST' : 'GET'): Promise<T> {
   const response = await fetch('/api/v1/' + path, {
-    method: body ? 'POST' : 'GET',
+    method,
     headers: {
       ...(session && { Authorization: 'Bearer ' + session.accessToken }),
       ...(body && { 'Content-Type': 'application/json' }),
@@ -75,6 +76,16 @@ export function OutageLog() {
     setSession(account);
   }
 
+  const saveLoss: SaveLoss = async (id, inputs) => {
+    if (!session) throw new Error('Sign in to save.');
+    setBusy(true);
+    try {
+      const lossEstimate = await api<LossEstimate>('outages/' + id + '/loss-estimate', session, inputs, 'PUT');
+      setReports(previous => previous.map(r => r.id === id ? {...r, lossEstimate} : r));
+      return lossEstimate;
+    } finally { setBusy(false); }
+  };
+
   function restore(id: string) {
     if (!session) return;
     void run(async () => {
@@ -132,7 +143,7 @@ export function OutageLog() {
             {register ? 'Use an existing account' : 'Create account'}
           </button>
         </form> : !log ? <AccountDashboard connections={connections} reports={reports}
-          openLog={() => setLog(true)} restore={restore}/> : <>
+          openLog={() => setLog(true)} restore={restore} saveLoss={saveLoss}/> : <>
           <div className="grid gap-5 md:grid-cols-2">
             <form className={card} onSubmit={submit(async values => {
               const meter = await api<Connection>('connections', session, values);
@@ -176,6 +187,7 @@ export function OutageLog() {
               </div>
               {report.restorationTime ? <p>Restored {displayTime(report.restorationTime)} ({report.durationMinutes} min)</p> :
                 <button className={primary} onClick={() => restore(report.id)}>Mark restored</button>}
+              {report.restorationTime && <LossCalculator report={report} save={saveLoss}/>}
             </article>)}
           </section>
         </>}

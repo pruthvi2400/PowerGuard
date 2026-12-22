@@ -279,6 +279,9 @@ class OutageReport(Base, TimestampMixin):
     financial_impacts: Mapped[List["FinancialImpact"]] = relationship(
         back_populates="outage", cascade="all, delete-orphan"
     )
+    loss_inputs: Mapped[Optional["OutageLossInputs"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin"
+    )
     claims: Mapped[List["ClaimAssessment"]] = relationship(
         back_populates="outage", cascade="all, delete-orphan"
     )
@@ -290,6 +293,15 @@ class OutageReport(Base, TimestampMixin):
         Index("ix_outage_reports_status", "status"),
         Index("ix_outage_reports_incident_id", "incident_id"),
     )
+
+
+class OutageLossInputs(Base):
+    __tablename__ = "outage_loss_inputs"
+
+    outage_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("outage_reports.id", ondelete="CASCADE"), primary_key=True
+    )
+    inputs: Mapped[dict] = mapped_column(SQLiteJSON().with_variant(PostgresJSONB, "postgresql"))
 
 
 class OutageEvidence(Base, TimestampMixin):

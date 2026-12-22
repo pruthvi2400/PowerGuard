@@ -7,7 +7,7 @@ Frontend expects camelCase - handled by alias_generator in FastAPI.
 """
 
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Generic, List, Literal, TypeVar
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 
@@ -396,7 +396,42 @@ class OutageReportUpdate(BaseSchema):
     restoration_time: datetime | None = None
 
 
+class LossInputs(BaseSchema):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    lost_units_per_hour: Decimal = Field(ge=0, le=1000000, decimal_places=2)
+    contribution_per_unit: Decimal = Field(ge=0, le=10000000, decimal_places=2)
+    idle_labour_per_hour: Decimal = Field(ge=0, le=100000000, decimal_places=2)
+    equipment_cost: Decimal = Field(ge=0, le=10000000000, decimal_places=2)
+    fuel_litres: Decimal = Field(ge=0, le=1000000, decimal_places=2)
+    price_per_litre: Decimal = Field(ge=0, le=100000, decimal_places=2)
+
+
+class LossEstimate(BaseSchema):
+    inputs: LossInputs
+    production: Decimal
+    labour: Decimal
+    equipment: Decimal
+    generator: Decimal
+    total: Decimal
+
+    @classmethod
+    def calculate(cls, inputs: LossInputs, minutes: int):
+        def money(value: Decimal):
+            return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        production = money(inputs.lost_units_per_hour * inputs.contribution_per_unit * minutes / 60)
+        labour = money(inputs.idle_labour_per_hour * minutes / 60)
+        equipment = money(inputs.equipment_cost)
+        generator = money(inputs.fuel_litres * inputs.price_per_litre)
+        return cls(
+            inputs=inputs, production=production, labour=labour,
+            equipment=equipment, generator=generator,
+            total=production + labour + equipment + generator,
+        )
+
+
 class OutageReportResponse(BaseSchema):
+    loss_estimate: LossEstimate | None = None
     id: str
     connection_id: str
     facility_id: str | None
@@ -444,6 +479,11 @@ class OutageReportResponse(BaseSchema):
             mapped = {col.key: getattr(data, col.key, None) for col in data.__table__.columns}
         else:
             return data
+        # Derive the estimate from the current report so duration edits cannot leave stale totals.
+        saved = getattr(data, "loss_inputs", None)
+        minutes = mapped.get("duration_minutes")
+        if saved and mapped.get("restoration_time") and minutes is not None and minutes >= 0:
+            mapped["loss_estimate"] = LossEstimate.calculate(LossInputs.model_validate(saved.inputs), minutes)
         if mapped.get("end_time") is None:
             mapped["end_time"] = mapped.get("restoration_time") or mapped.get("endTime")
         if mapped.get("restoration_time") is None:

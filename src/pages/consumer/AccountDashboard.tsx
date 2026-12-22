@@ -1,9 +1,11 @@
+import { LossCalculator, type LossEstimate, type SaveLoss } from './LossCalculator';
 import { useEffect, useState } from 'react';
 import { Activity, CheckCircle2, Clock, PlugZap } from 'lucide-react';
 
 export type Connection = { id: string; consumerNumber: string; discom: string };
 export type Report = {
   id: string; connectionId: string; description: string; outageType: string;
+  lossEstimate?: LossEstimate | null;
   startTime: string; durationMinutes: number | null; restorationTime: string | null;
 };
 
@@ -20,10 +22,11 @@ type Props = {
   connections: Connection[];
   reports: Report[];
   openLog: () => void;
+  saveLoss: SaveLoss;
   restore: (id: string) => void;
 };
 
-export function AccountDashboard({connections, reports, openLog, restore}: Props) {
+export function AccountDashboard({connections, reports, openLog, restore, saveLoss}: Props) {
   const [selected, setSelected] = useState('');
   const [now, setNow] = useState(Date.now);
   const filter = connections.some(c => c.id === selected) ? selected : '';
@@ -99,6 +102,7 @@ export function AccountDashboard({connections, reports, openLog, restore}: Props
                 <strong className="text-amber-800">Active for {duration(Math.max(0, Math.floor((now - timestamp(r.startTime)) / 60000)))}</strong>
                 <button className="rounded-lg px-3 py-2 text-white bg-teal-700" onClick={() => restore(r.id)}>Mark restored</button>
               </div>}
+            {r.restorationTime && <LossCalculator report={r} save={saveLoss}/>}
           </article>)}
       </section>
     </div>

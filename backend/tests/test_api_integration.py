@@ -316,6 +316,36 @@ class TestConnections:
 # =====================================================================
 
 class TestOutages:
+    async def test_loss_estimate(self, client, auth_headers, test_connection):
+        created = await client.post("/api/v1/outages", headers=auth_headers, json={
+            "connectionId": test_connection.id, "reportedBy": "test-user-001",
+            "startTime": "2025-01-01T00:00:00Z", "endTime": "2025-01-01T01:30:00Z",
+            "outageType": "unscheduled",
+        })
+        assert created.status_code == 201
+        path = f"/api/v1/outages/{created.json()['id']}"
+        url = path + "/loss-estimate"
+        inputs = {
+            "lostUnitsPerHour": "10", "contributionPerUnit": "20",
+            "idleLabourPerHour": "50", "equipmentCost": "100",
+            "fuelLitres": "2.5", "pricePerLitre": "90",
+        }
+        saved = await client.put(url, headers=auth_headers, json=inputs)
+        assert saved.status_code == 200
+        assert saved.json() == {
+            "inputs": inputs, "production": "300.00", "labour": "75.00",
+            "equipment": "100.00", "generator": "225.00", "total": "700.00",
+        }
+        for invalid in ({"fuelLitres": "-1"}, {"equipmentCost": "0.009"}, {"total": "10"}):
+            rejected = await client.put(url, headers=auth_headers, json={**inputs, **invalid})
+            assert rejected.status_code == 422
+        history = await client.get("/api/v1/outages", headers=auth_headers)
+        assert history.json()["items"][0]["lossEstimate"] == saved.json()
+        edited = await client.put(url, headers=auth_headers, json={**inputs, "idleLabourPerHour": "0.01"})
+        assert edited.json()["total"] == "625.02"
+        detail = await client.get(path, headers=auth_headers)
+        assert detail.json()["lossEstimate"] == edited.json()
+
     async def test_dashboard_is_scoped_to_account(self, client, auth_headers, test_connection):
         created = await client.post("/api/v1/outages", headers=auth_headers, json={
             "connectionId": test_connection.id, "reportedBy": "test-user-001",
@@ -340,6 +370,13 @@ class TestOutages:
             f"/api/v1/outages/{created.json()['id']}/restore", headers=other
         )
         assert restore.status_code == 404
+        path = f"/api/v1/outages/{created.json()['id']}/loss-estimate"
+        inputs = {
+            "lostUnitsPerHour": 0, "contributionPerUnit": 0, "idleLabourPerHour": 0,
+            "equipmentCost": 0, "fuelLitres": 0, "pricePerLitre": 0,
+        }
+        assert (await client.put(path, headers=other, json=inputs)).status_code == 404
+        assert (await client.put(path, headers=auth_headers, json=inputs)).status_code == 409
 
     async def test_outage_history_and_restoration(self, client, auth_headers, test_connection):
         payload = {

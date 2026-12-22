@@ -13,6 +13,8 @@ from sqlalchemy import select, func
 
 from app.core.database import get_db
 from app.models.core import OutageReport, ElectricityConnection, Facility, ProductionLine, User
+from app.models.core import OutageLossInputs
+from app.schemas.core import LossInputs, LossEstimate
 from app.schemas import (
     OutageReportCreate,
     OutageReportUpdate,
@@ -267,3 +269,25 @@ async def restore_outage(
     await db.refresh(outage)
     
     return OutageReportResponse.model_validate(outage)
+
+@router.put("/{outage_id}/loss-estimate", response_model=LossEstimate)
+async def save_loss_estimate(
+    outage_id: str,
+    inputs: LossInputs,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    outage = await db.scalar(select(OutageReport).where(
+        OutageReport.id == outage_id, OutageReport.user_id == current_user.id
+    ).with_for_update())
+    if outage is None:
+        raise HTTPException(status_code=404, detail="Outage report not found")
+    minutes = outage.duration_minutes
+    if not outage.restoration_time or minutes is None or minutes < 0:
+        raise HTTPException(status_code=409, detail="Restore the outage before estimating loss.")
+    estimate = LossEstimate.calculate(inputs, minutes)
+    if outage.loss_inputs is None:
+        outage.loss_inputs = OutageLossInputs(outage_id=outage.id)
+    outage.loss_inputs.inputs = inputs.model_dump(mode="json")
+    await db.commit()
+    return estimate
