@@ -1,3 +1,4 @@
+import { MonthlyTrends } from './MonthlyTrends';
 import { Recommendations, type LoadAdvice } from './Recommendations';
 import { LossCalculator, type LossEstimate, type SaveLoss } from './LossCalculator';
 import { useEffect, useState } from 'react';
@@ -74,6 +75,7 @@ export function AccountDashboard({connections, reports, openLog, restore, saveLo
       </div>
       <p className="text-xs text-slate-300">All dates. Restored time adds each completed outage separately, including overlapping reports.</p>
     </section>
+    <MonthlyTrends reports={visible}/>
     <div className="grid md:grid-cols-3 gap-5 items-start">
       <section className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
         <h2 className="font-bold text-lg">Connections ({connections.length})</h2>
