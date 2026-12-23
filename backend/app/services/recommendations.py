@@ -122,14 +122,19 @@ def build_actions(report: OutageReportResponse, history: list[LossEstimate]) -> 
     return actions
 
 
+def local_base():
+    base = settings.LM_STUDIO_BASE_URL.rstrip("/")
+    url = urlsplit(base)
+    if (url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1", "::1"}
+            or url.username or url.password or url.query or url.fragment or url.path != "/v1"):
+        raise ValueError("Expected a loopback model endpoint")
+    return base
+
+
 async def rank_locally(actions: list[Action]) -> list[Action] | None:
     # No descriptions, identifiers, exact costs or policy details leave PowerGuard.
     try:
-        base = settings.LM_STUDIO_BASE_URL.rstrip("/")
-        url = urlsplit(base)
-        if (url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1", "::1"}
-                or url.username or url.password or url.query or url.fragment or url.path != "/v1"):
-            return None
+        base = local_base()
         choices = {a.key: a for a in actions}
         prompt = {a.key: a.title for a in actions}
         async with httpx.AsyncClient(trust_env=False, timeout=8, follow_redirects=False) as client:

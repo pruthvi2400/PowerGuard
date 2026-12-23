@@ -43,6 +43,65 @@ const card = 'rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y
 const field = 'block w-full rounded-lg border border-slate-300 bg-white p-2.5 mt-1';
 const primary = 'rounded-lg bg-teal-700 px-4 py-2.5 text-white font-semibold hover:bg-teal-800 disabled:opacity-50';
 
+type Reply = { answer: string; topic: string; source: 'rules' | 'local_model' };
+
+function OutageAssistant({reports, session}: {reports: Report[]; session: Session}) {
+  const [id, setId] = useState(reports[0].id);
+  const [question, setQuestion] = useState('');
+  const [result, setReply] = useState<(Reply & {report: Report})>();
+  const report = reports.find(r => r.id === id) ?? reports[0];
+  const reply = result?.report === report ? result : undefined;
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+
+  async function ask(text: string) {
+    if (pending || !text.trim()) return;
+    setQuestion(text);
+    setPending(true);
+    setError('');
+    setReply(undefined);
+    try {
+      const data = await api<Reply>(`outages/${report.id}/assistant`, session, {question: text.trim()});
+      setReply({...data, report});
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Try again.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <details className={card}>
+    <summary className="cursor-pointer font-semibold text-teal-800">Ask PowerGuard about an outage</summary>
+    <label className="block">Outage
+      <select className={field} disabled={pending} value={report.id} onChange={e => {
+        setId(e.target.value); setReply(undefined); setError('');
+      }}>
+        {reports.map((r, i) => <option key={r.id} value={r.id}>
+          #{i + 1} · {displayTime(r.startTime)} · {r.restorationTime ? 'Restored' : 'Open'} · {r.description.slice(0, 60)}
+        </option>)}
+      </select>
+    </label>
+    <div className="flex flex-wrap gap-2">
+      {['Outage status', 'Estimated loss', 'Insurance recovery', 'Next steps'].map(q =>
+        <button key={q} disabled={pending} className="rounded-full bg-teal-50 px-3 py-2 text-sm text-teal-900"
+          onClick={() => ask(q)}>{q}</button>)}
+    </div>
+    <form className="flex gap-2" onSubmit={e => {e.preventDefault(); ask(question);}}>
+      <input className={field + ' min-w-0'} aria-label="Outage question" maxLength={400} disabled={pending}
+        placeholder="How long was this outage?" value={question}
+        onChange={e => {setQuestion(e.target.value); setReply(undefined);}}/>
+      <button disabled={pending || !question.trim()} className={primary}>{pending ? 'Checking…' : 'Ask'}</button>
+    </form>
+    <div aria-live="polite">
+      {error && <p className="text-red-700">{error}</p>}
+      {reply && <><p className="whitespace-pre-line">{reply.answer}</p>
+        <p className="mt-2 text-xs text-slate-600">
+          {reply.source === 'local_model' ? 'Local AI' : 'Built-in rules'} · {reply.topic} · Based on your saved report
+        </p></>}
+    </div>
+  </details>;
+}
+
 export function OutageLog() {
   const [log, setLog] = useState(() => new URLSearchParams(location.search).has('outage-log'));
   const [session, setSession] = useState<Session>();
@@ -139,6 +198,8 @@ export function OutageLog() {
             className="rounded-lg px-4 py-2 font-semibold aria-pressed:bg-teal-700 aria-pressed:text-white"
             onClick={() => setLog(value)}>{value ? 'Outage log' : 'Overview'}</button>)}
         </nav>}
+        {session && !log && reports.length > 0 &&
+          <OutageAssistant key={session.user.id} reports={reports} session={session}/>}
         {!session ? <form className={card + ' max-w-md'} onSubmit={submit(async values => {
           const { email, password } = values;
           if (register) {

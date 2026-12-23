@@ -26,6 +26,8 @@ from app.api.dependencies import get_current_active_user, get_pagination
 
 from app.services.recommendations import Recommendations, build_actions, rank_locally, similar_losses
 
+from app.services.outage_assistant import Question, answer, classify
+
 router = APIRouter()
 
 
@@ -340,6 +342,24 @@ async def recommend_actions(
         if ranked:
             result.actions = ranked
     return result
+
+
+@router.post("/{outage_id}/assistant")
+async def ask_assistant(
+    outage_id: str, body: Question, response: Response,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    report = await db.scalar(select(OutageReport).where(
+        OutageReport.id == outage_id, OutageReport.user_id == current_user.id
+    ))
+    if report is None:
+        raise HTTPException(status_code=404, detail="Outage report not found")
+    topic, source = await classify(body.question)
+    data = OutageReportResponse.model_validate(report)
+    actions = build_actions(data, await similar_losses(db, report)) if topic == "actions" else []
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"topic": topic, "source": source, "answer": answer(topic, data, actions)}
 
 
 class OutageExport(BaseSchema):

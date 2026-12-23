@@ -341,6 +341,42 @@ class TestOutages:
         assert data["outage"]["restorationTime"] is None
         assert data["recommendations"]["actions"][0]["key"] == "active"
 
+    async def test_outage_assistant(self, client, auth_headers, test_connection, monkeypatch):
+        import httpx
+        from app.services import outage_assistant as service
+
+        created = await client.post("/api/v1/outages", headers=auth_headers, json={
+            "connectionId": test_connection.id, "reportedBy": "test-user-001",
+            "startTime": "2025-01-01T19:00:00Z", "endTime": "2025-01-01T20:30:00Z",
+            "description": "private report", "outageType": "unscheduled",
+        })
+        path = "/api/v1/outages/" + created.json()["id"]
+        await client.put(path + "/loss-estimate", headers=auth_headers, json={
+            "lostUnitsPerHour": 0, "contributionPerUnit": 0, "idleLabourPerHour": 0,
+            "equipmentCost": 125, "fuelLitres": 0, "pricePerLitre": 0,
+        })
+        url = path + "/assistant"
+        payload = {"question": "How much did I lose?"}
+        assert (await client.post(url, json=payload)).status_code in (401, 403)
+        assert (await client.post(url, headers=auth_headers, json={"question": " "})).status_code == 422
+        monkeypatch.setattr(service.settings, "LM_STUDIO_BASE_URL", "http://127.0.0.1:1234/v1")
+
+        async def fake_post(self, endpoint, **kwargs):
+            assert "private" not in str(kwargs) and "125" not in str(kwargs)
+            return httpx.Response(200, request=httpx.Request("POST", endpoint),
+                                  json={"choices": [{"message": {"content": "loss"}}]})
+
+        monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+        result = await client.request("POST", url, headers=auth_headers, json=payload)
+        assert result.json()["source"] == "local_model"
+        assert "125.00" in result.json()["answer"]
+        monkeypatch.setattr(service.settings, "LM_STUDIO_BASE_URL", "https://example.com/v1")
+        for question, expected in [("duration", "90 minutes"), ("insurance", "No insurance"),
+                                   ("next steps", "INR"), ("xyz", "Ask about")]:
+            result = await client.request("POST", url, headers=auth_headers, json={"question": question})
+            assert result.json()["source"] == "rules"
+            assert expected in result.json()["answer"]
+
     async def test_recommendations(self, client, auth_headers, test_connection, monkeypatch):
         import httpx
         from app.services import recommendations as service
