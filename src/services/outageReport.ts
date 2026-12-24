@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, PDFPage } from 'pdf-lib';
 import { timestamp, type Report } from '../pages/consumer/AccountDashboard';
 import { inr } from '../pages/consumer/InsuranceAssessment';
 import type { Advice } from '../pages/consumer/Recommendations';
@@ -25,7 +25,53 @@ function date(value: string) {
   }) + ' IST';
 }
 
-export async function downloadReport(snapshot: OutageExport) {
+export type Evidence = { file: File; category: string };
+
+async function preparePages(doc: PDFDocument, evidence: Evidence[]) {
+  const entries: {label: string; pages: PDFPage[]}[] = [];
+  let count = 0;
+  for (const {file, category} of evidence) {
+    try {
+      const bytes = await file.arrayBuffer();
+      let pages: PDFPage[];
+      if (/\.pdf$/i.test(file.name)) {
+        const source = await PDFDocument.load(bytes);
+        if (!source.getPageCount() || source.getForm().getFields().length) throw new Error();
+        count += source.getPageCount();
+        if (count > 100) throw new Error();
+        pages = await doc.copyPages(source, source.getPageIndices());
+      } else {
+        if (++count > 100) throw new Error();
+        const image = await createImageBitmap(file);
+        try {
+          if (image.width * image.height > 32_000_000) throw new Error();
+          const scale = Math.min(1, 2400 / Math.max(image.width, image.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(image.width * scale));
+          canvas.height = Math.max(1, Math.round(image.height * scale));
+          const ctx = canvas.getContext('2d')!;
+          ctx.fillStyle = 'white';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+          const photo = await doc.embedJpg(canvas.toDataURL('image/jpeg', .94));
+          const sheet = PDFPage.create(doc);
+          sheet.setSize(width, 842);
+          const fit = photo.scaleToFit(usable, 758);
+          sheet.drawImage(photo, {...fit, x: (width - fit.width) / 2, y: (842 - fit.height) / 2});
+          pages = [sheet];
+        } finally {
+          image.close();
+        }
+      }
+      entries.push({label: category + ' / ' + file.name, pages});
+    } catch {
+      throw new Error('Cannot include ' + file.name + '. Use unlocked, flattened PDFs or images up to 32 megapixels. Limit attachments to 100 pages total.');
+    }
+  }
+  return entries;
+}
+
+export async function downloadReport(snapshot: OutageExport, evidence: Evidence[] = []) {
   const {outage: r, recommendations} = snapshot;
   const loss = r.lossEstimate;
   const insurance = loss?.insurance;
@@ -162,17 +208,32 @@ export async function downloadReport(snapshot: OutageExport) {
   if (recommendations.comparableCount === 3) {
     await paragraph('Comparison uses three prior outages of the same type and connection with similar durations and saved losses.');
   }
-  for (const [index, sheet] of doc.getPages().entries()) {
+  const entries = await preparePages(doc, evidence);
+  if (entries.length) {
+    newPage();
+    section('Supporting documents');
+    await paragraph('These files were selected by the user. PowerGuard has not verified their contents. ' +
+      'Page numbers below start at the first attachment. Keep the original documents separately.');
+    let start = 1;
+    for (const entry of entries) {
+      const end = start + entry.pages.length - 1;
+      await paragraph((end === start ? 'Page ' + start : 'Pages ' + start + '-' + end) + ' | ' + entry.label);
+      start = end + 1;
+    }
+  }
+  const reportPages = doc.getPages();
+  for (const [index, sheet] of reportPages.entries()) {
     sheet.drawLine({start: {x: margin, y: 52}, end: {x: width-margin, y: 52}, color: muted, thickness: .5});
     sheet.drawText('Estimates use recorded inputs. Only the insurer can confirm payment. No claim was filed by this export.',
       {x: margin, y: 33, size: 8, color: muted, font: normal});
-    sheet.drawText((index + 1) + ' / ' + doc.getPageCount(), {x: 513, y: 33, size: 9, color: ink, font: bold});
+    sheet.drawText((index + 1) + ' / ' + reportPages.length, {x: 513, y: 33, size: 9, color: ink, font: bold});
   }
+  for (const entry of entries) for (const sheet of entry.pages) doc.addPage(sheet);
   const bytes = await doc.save();
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], {type: 'application/pdf'}));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'PowerGuard-' + r.id + '.pdf';
+  link.download = (entries.length ? 'PowerGuard-Claim-' : 'PowerGuard-') + r.id + '.pdf';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

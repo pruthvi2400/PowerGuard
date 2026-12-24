@@ -1,4 +1,4 @@
-import { InsuranceAssessment, inr, type Assessment, type Terms } from './InsuranceAssessment';
+import { inr, type Assessment, type Terms } from './InsuranceAssessment';
 import { useState } from 'react';
 
 const fields = [
@@ -79,7 +79,5 @@ export function LossCalculator({report, save}: Props) {
           <button disabled={pending} type="button" onClick={() => {setEditing(false); setError('');}}>Cancel</button>
         </div>
       </form>}
-    {estimate && !editing && <InsuranceAssessment id={report.id} minutes={minutes}
-      result={estimate.insurance} save={save}/>}
   </div>;
 }

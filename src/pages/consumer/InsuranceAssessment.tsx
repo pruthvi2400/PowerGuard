@@ -41,7 +41,7 @@ const field = 'block w-full p-2 mt-1 border border-slate-300 rounded-lg bg-white
 type Props = { id: string; minutes: number; result?: Assessment | null; save: SaveLoss };
 
 export function InsuranceAssessment({id, minutes, result, save}: Props) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(!result);
   const [error, setError] = useState('');
   const terms = result?.terms;
   return <section className="text-sm border-t mt-1 pt-3 space-y-3">

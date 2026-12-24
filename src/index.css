@@ -1,4 +1,59 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Shared account surfaces. Keep saturated buttons and chart series distinct. */
+html { color-scheme: light; }
+html.dark { color-scheme: dark; }
+button:enabled { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--color-sky-500); outline-offset: 3px; }
+
+@layer utilities {
+  .dark {
+    .border, .border-t, .border-b { @apply border-slate-700; }
+    .bg-white { @apply bg-slate-900; }
+    .bg-white\/95 { @apply bg-slate-900/95; }
+    .bg-slate-50 { @apply bg-slate-950; }
+    .bg-slate-100 { @apply bg-slate-800; }
+    .bg-sky-50 { @apply bg-sky-950; }
+    .bg-teal-50 { @apply bg-teal-950; }
+    .bg-amber-50 { @apply bg-amber-950; }
+    .bg-red-50 { @apply bg-red-950; }
+    .from-sky-50 { @apply from-sky-950; }
+    .from-teal-50 { @apply from-teal-950; }
+    .from-emerald-50 { @apply from-emerald-950; }
+    .from-amber-50 { @apply from-amber-950; }
+    .from-indigo-50 { @apply from-indigo-950; }
+    .to-sky-50 { @apply to-sky-950; }
+    .to-teal-50 { @apply to-teal-950; }
+    .to-white { @apply to-slate-900; }
+    .via-teal-50 { @apply via-teal-950; }
+    .via-white { @apply via-slate-900; }
+    .border-slate-100, .border-slate-200 { @apply border-slate-800; }
+    .border-slate-300 { @apply border-slate-600; }
+    .border-sky-100, .border-sky-200 { @apply border-sky-800; }
+    .border-teal-200 { @apply border-teal-800; }
+    .border-amber-200 { @apply border-amber-700; }
+    .border-emerald-200 { @apply border-emerald-800; }
+    .border-indigo-200 { @apply border-indigo-800; }
+    .text-slate-900 { @apply text-slate-100; }
+    .text-slate-700, .text-slate-600 { @apply text-slate-300; }
+    .text-slate-500 { @apply text-slate-400; }
+    .text-sky-600, .text-sky-700, .text-sky-800, .text-sky-900 { @apply text-sky-300; }
+    .text-teal-600, .text-teal-700, .text-teal-800, .text-teal-900 { @apply text-teal-300; }
+    .text-amber-600, .text-amber-800, .text-amber-900 { @apply text-amber-300; }
+    aside .bg-amber-100 { @apply text-amber-200 animate-none; }
+    aside .text-slate-400 { @apply text-slate-300; }
+    .text-emerald-700 { @apply text-emerald-300; }
+    .text-indigo-800 { @apply text-indigo-300; }
+    .text-red-700, .text-red-800 { @apply text-red-300; }
+    input, select, textarea { @apply text-slate-100 border-slate-600; }
+    .hover\:bg-slate-50:hover { @apply bg-slate-800; }
+    .hover\:bg-teal-50:hover, .aria-pressed\:bg-teal-100[aria-pressed=true] { @apply bg-teal-900; }
+    .hover\:bg-sky-50:hover, button[aria-current=page] { @apply bg-sky-950 text-sky-200; }
+    .aria-pressed\:bg-white[aria-pressed=true] { @apply bg-sky-900 text-sky-100; }
+    .aria-pressed\:bg-teal-800[aria-pressed=true] { @apply bg-teal-800 text-white; }
+  }
+}
 
 @layer base {
   :root {

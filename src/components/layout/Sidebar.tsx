@@ -40,6 +40,8 @@ import {
 } from '../../constants/navigation';
 
 interface SidebarProps {
+  groups?: NavSection[];
+  disabled?: boolean;
   currentView: string;
   onNavigate: (view: string) => void;
   activeOutageCount?: number;
@@ -62,6 +64,8 @@ interface NavSection {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  groups,
+  disabled,
   currentView,
   onNavigate,
   activeOutageCount = 0,
@@ -182,7 +186,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Navigation Sections */}
         <div className="space-y-3 max-h-[calc(100vh-10rem)] overflow-y-auto pr-1">
-          {navSections.map((section) => {
+          {(groups ?? navSections).map((section) => {
             const isExpanded = expandedSections[section.id] !== false;
             const hasActiveChild = section.items.some(i => i.id === currentView);
 
@@ -217,6 +221,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       return (
                         <button
                           key={item.id}
+                          disabled={disabled}
+                          aria-label={item.label}
+                          aria-current={isActive ? 'page' : undefined}
                           onClick={() => onNavigate(item.id)}
                           title={collapsed ? item.label : undefined}
                           className={`w-full flex items-center justify-between px-3 py-2 text-xs font-semibold rounded-xl transition-all cursor-pointer group ${
@@ -264,7 +271,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Compliance / Status indicator at bottom */}
-      {!collapsed && (
+      {!collapsed && !groups && (
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/60 text-[11px] text-slate-600 dark:text-slate-400 space-y-1">
             <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">

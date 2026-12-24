@@ -4,7 +4,7 @@ export function monthOf(value) {
   return date.getFullYear() * 12 + date.getMonth();
 }
 
-function paise(value) {
+export function paise(value) {
   const [whole, fraction = ''] = String(value).split('.');
   return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
 }
