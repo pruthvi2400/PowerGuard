@@ -199,43 +199,21 @@ is unavailable.
 
 ## 🚀 Getting Started
 
-### 1. Clone the repository
+Run these commands in a Python virtual environment with Node.js and npm installed.
 
-``` bash
-git clone https://github.com/GarlicDeveloper/Final-Year-Project.git
-cd Final-Year-Project
+```bash
+git clone https://github.com/pruthvi2400/PowerGuard.git
+cd PowerGuard
+python -m pip install -r backend/requirements.txt
+npm ci
+npm run local
 ```
 
-### 2. Inspect the project configuration
+Open http://127.0.0.1:3000 for the dashboard and FastAPI server.
+With the server running and Microsoft Edge installed, run `npm test` in a second terminal.
 
-Check the repository for its package manager and setup instructions
-before installing dependencies.
-
-For a Node.js application, for example:
-
-``` bash
-npm install
-```
-
-### 3. Configure environment variables
-
-If the application requires environment variables, use the provided
-example configuration file if available. Add your own local values and
-**never commit secrets, credentials, API keys, or private connection
-strings**.
-
-### 4. Run the application
-
-Use the development command defined in the project's `package.json` or
-official setup documentation. For many Vite-based projects, the command
-is:
-
-``` bash
-npm run dev
-```
-
-> Commands may differ depending on the repository configuration. Check
-> the project's scripts and documentation before running them.
+Optional local search uses `npm run index:powerguard` with Python and SQLite FTS5.
+The generated `powerguard_knowledge.db` stays on your machine.
 
 ## 🔐 Data, Privacy & Demonstration Records
 

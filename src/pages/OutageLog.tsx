@@ -49,7 +49,7 @@ const primary = 'rounded-lg bg-sky-700 px-4 py-2.5 text-white font-semibold hove
 
 type Reply = { answer: string; topic: string; source: 'rules' | 'local_model' };
 
-function OutageAssistant({reports, session, expanded}: {reports: Report[]; session: Session; expanded: boolean}) {
+function OutageAssistant({reports, session}: {reports: Report[]; session: Session}) {
   const [id, setId] = useState(reports[0].id);
   const [question, setQuestion] = useState('');
   const [result, setReply] = useState<(Reply & {report: Report})>();
@@ -74,7 +74,7 @@ function OutageAssistant({reports, session, expanded}: {reports: Report[]; sessi
     }
   }
 
-  return <details className={card} open={expanded}>
+  return <details className={card} open>
     <summary className="cursor-pointer font-semibold text-teal-800">Ask PowerGuard about an outage</summary>
     <label className="block">Outage
       <select className={field} disabled={pending} value={report.id} onChange={e => {
@@ -257,11 +257,7 @@ export function OutageLog() {
     <div className="max-w-screen-2xl mx-auto md:flex">
       {session && <>
         <div className="hidden md:block sticky top-16 self-start">
-          <Sidebar currentView={view} disabled={busy} onNavigate={name=>navigate(name as View)}
-            groups={[{id:'powerguard',heading:'PowerGuard',items:sections.map(([name,icon])=>({
-              id:name, label:name, icon, count:name==='Outage log'?active:undefined,
-              tag:name==='Claim documents'?'PDF':name==='Compensation'?'MERC':undefined,
-            }))}]}/>
+          <Sidebar sections={sections} currentView={view} disabled={busy} activeCount={active} onNavigate={navigate}/>
         </div>
         <nav aria-label="Account" className="md:hidden flex p-2 gap-1 overflow-x-auto bg-white border-b border-slate-200">
           {sections.map(([name,Icon])=><button key={name} disabled={busy} aria-current={view===name?'page':undefined}
@@ -276,14 +272,14 @@ export function OutageLog() {
         <p className="text-sm text-slate-600">Track outages, assess losses and prepare your claims.</p>
       </div>}
       {session && !overview && <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold tracking-tight">{overview ? 'Dashboard' : view}</h1>
+        <h1 className="text-2xl font-bold tracking-tight">{view}</h1>
         {!log && <button disabled={busy} onClick={startReport}
           className="lg:hidden flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white"><Zap size={16}/>Report outage</button>}
       </div>}
       {error && <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">{error}</p>}
       <fieldset disabled={busy} className="min-w-0 space-y-6">
         {session && view === 'Assistant' && reports.length > 0 &&
-          <OutageAssistant key={session.user.id} reports={reports} session={session} expanded={!overview}/>}
+          <OutageAssistant key={session.user.id} reports={reports} session={session}/>}
         {!session ? <form className={card + ' max-w-md'} onSubmit={submit(async values => {
           const { email, password } = values;
           if (register) {
@@ -411,7 +407,7 @@ export function OutageLog() {
       </main>
       {session && view !== 'Assistant' && <>
         {chat && <aside aria-label="PowerGuard assistant" className="fixed z-40 right-4 bottom-24 max-h-[70vh] overflow-auto w-[min(26rem,calc(100vw-2rem))] bg-white shadow-xl rounded-2xl border border-sky-200">
-          {reports.length ? <OutageAssistant reports={reports} session={session} expanded/> :
+          {reports.length ? <OutageAssistant reports={reports} session={session}/> :
             <p className="p-5 text-sm">Report an outage first to ask about its costs and recovery.</p>}
         </aside>}
         <button aria-label={chat?'Close assistant':'Ask PowerGuard'} aria-expanded={chat}

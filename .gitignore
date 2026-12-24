@@ -1,4 +1,3 @@
-@'
 # Environment variables and secrets
 .env*
 !.env.example
@@ -37,6 +36,7 @@ env/
 
 
 # Local databases
+/powerguard_knowledge.db
 backend/powerguard_dev.db
 
 # Uploaded documents and evidence
@@ -50,7 +50,6 @@ backend/uploads/*
 # OS files
 .DS_Store
 Thumbs.db
-'@ | Set-Content .gitignore
 # Private and demonstration documents
 public/documents/
 backend/uploads/
