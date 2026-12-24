@@ -1,4 +1,5 @@
 import { useDashboardLayout } from './DashboardLayout';
+import { Reliability } from './Reliability';
 import { CostBreakdown, OverviewCharts } from './OverviewCharts';
 import { Building2, SlidersHorizontal, RefreshCw, Zap } from 'lucide-react';
 import type { ExportReport } from './ClaimPacket';
@@ -119,6 +120,7 @@ export function AccountDashboard({accountId, facilities, connections, reports, o
       <div><h1 className="text-2xl font-bold tracking-tight">Energy Situational Overview</h1>
         <p className="text-xs text-slate-500 mt-1">Power interruptions, financial impact and insurance recovery</p></div>
       <div className="flex flex-wrap items-center gap-2">
+        <a className={action} href="#msedcl"><Activity size={14}/>MSEDCL reliability</a>
         <button className={action} aria-expanded={editing} disabled={editing} onClick={customize}><SlidersHorizontal size={14}/>Customize dashboard</button>
         <button className={action} onClick={refresh}><RefreshCw size={14}/>Refresh</button>
         <button className="bg-sky-600 hover:bg-sky-700 text-white px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2" onClick={openLog}><Zap size={14}/>Open outage log</button>
@@ -179,7 +181,8 @@ export function AccountDashboard({accountId, facilities, connections, reports, o
           {widget(name,wide)}
         </div>)}
     </div>
-    <div className="grid lg:grid-cols-3 gap-5 items-start">
+      <div id="msedcl" tabIndex={-1} className="scroll-mt-20"><Reliability/></div>
+      <div className="grid lg:grid-cols-3 gap-5 items-start">
       <section className="rounded-2xl bg-white border border-slate-200 p-5 space-y-4">
         <h2 className="font-bold text-lg">Connections ({connections.length})</h2>
         {!connections.length && <p>Add your electricity connection to start reporting.</p>}

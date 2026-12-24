@@ -215,6 +215,24 @@ With the server running and Microsoft Edge installed, run `npm test` in a second
 Optional local search uses `npm run index:powerguard` with Python and SQLite FTS5.
 The generated `powerguard_knowledge.db` stays on your machine.
 
+### Maharashtra reliability chart
+
+The dashboard reads a local snapshot of [MSEDCL circle reports](https://www.mahadiscom.in/en/consumer/reliability-indices/).
+Set PostgreSQL's `PGHOST`, `PGPORT`, `PGUSER` and `PGDATABASE` for a dedicated
+local database with table creation rights and configure authentication with libpq.
+From the repository root, run these commands before starting the site.
+
+```bash
+python -m pip install pypdf==7.4.2 "psycopg[binary]>=3.1,<4"
+python scripts/msedcl_reliability.py --publish
+npm run build
+```
+
+The importer prints CSV, updates one row per month and circle, and exports
+`public/assets/msedcl.json` for the next build. Without the snapshot, the chart
+links to MSEDCL reports instead. The reviewed report list excludes April and May 2026 due to unreadable
+tables. Missing months remain unknown. These figures exclude agricultural feeders.
+
 ## 🔐 Data, Privacy & Demonstration Records
 
 - Do not commit credentials, private company information, or

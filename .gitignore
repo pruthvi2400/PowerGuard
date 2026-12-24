@@ -37,6 +37,8 @@ env/
 
 # Local databases
 /powerguard_knowledge.db
+/datasets/msedcl_reliability.csv
+/public/assets/msedcl.json
 backend/powerguard_dev.db
 
 # Uploaded documents and evidence
